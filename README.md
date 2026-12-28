@@ -1,6 +1,6 @@
 # Blood patterns
 
-<p align="center"><img src="docs/cover.png" alt="Cover: an engraving of a bat with its wings spread, above the title Blood Patterns" width="360"></p>
+<p align="center"><img src="docs/cover.jpg" alt="Blood Patterns: Reusable Patterns for AI Coding Agents, by Juan Pablo L. and Claude. Book-style cover with an engraving of a bat in flight." width="360"></p>
 
 Reusable patterns for writing [Blood](https://blood-lang.org/), drawn from 27 open-source projects that are popular on GitHub or ranked highly by [BloodPulse](https://bloodpulse.dev) and written for AI coding agents and the people who review their work.
 
