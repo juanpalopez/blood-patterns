@@ -1,0 +1,9 @@
+/// Writes a file so that readers see the old content or the new, never half.
+namespace patterns
+
+pub fn save(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let tmp = "$path.tmp"
+    errdefer { let _ = try std.sys.Fs.remove(tmp) }
+    std.sys.write_text(tmp, text)?
+    std.sys.Fs.rename(tmp, path)?
+}

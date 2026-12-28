@@ -1,0 +1,40 @@
+/// Pure core: bytes in, typed values out. Nothing here needs a service.
+namespace patterns
+
+/// How much input to accept. Callers can tighten it.
+@derive(Copy)
+pub struct Limits { pub bytes: u64 = 65_536, pub lines: u64 = 1_000 }
+
+@derive(Copy, Eq, Show)
+pub enum ParseError {
+    TooLarge { limit: u64 }
+    BadLine { line: u64 }
+}
+
+@derive(Eq, Show)
+pub struct Item { pub name: str, pub count: u64 }
+
+/// Parses `name=count` lines. Checks size before it allocates.
+pub fn parse_items(text: str, limits: Limits) -> Vec<Item> fails { ParseError } {
+    if text.len() > limits.bytes { fail .TooLarge { limit: limits.bytes } }
+    let items: Vec<Item> = []
+    let line: u64 = 0
+    for raw in text.lines() {
+        line += 1
+        if line > limits.lines { fail .TooLarge { limit: limits.lines } }
+        if raw.is_empty() { continue }
+        let parts = raw.split("=")
+        if parts.len() != 2 || parts[0].is_empty() { fail .BadLine { line } }
+        let count = std.num.parse_u64(parts[1]) catch {
+            std.Malformed { .. } | std.Overflow { .. } => fail .BadLine { line }
+        }
+        items.push(Item { name: parts[0].clone(), count })
+    }
+    items
+}
+
+/// Guard clause: the missing case leaves first, the rest reads straight down.
+pub fn count_of(items: Vec<Item>, name: str) -> Option<u64> {
+    let .Some(i) = items.find_index({ item => item.name == name }) else { return .None }
+    .Some(items[i].count)
+}

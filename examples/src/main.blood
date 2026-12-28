@@ -1,0 +1,23 @@
+/// The only place that picks live services and turns failures into exit codes.
+namespace patterns
+
+priv fn run() -> str needs { std.sys.Env, std.sys.Fs } fails { ParseError, Usage, std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.len() != 1 { fail Usage {} }
+    let items = parse_items(std.sys.Fs.read_text(args[0])?, Limits {})?
+    "{\"items\":${items.len()}}\n"
+}
+
+@derive(Copy) priv struct Usage {}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { std.sys.Stdio.write_out(run()?)?; 0 } catch {
+            Usage { .. } => { std.sys.Stdio.eprintln("usage: patterns FILE"); 2 }
+            ParseError.TooLarge { limit } => { std.sys.Stdio.eprintln("input is over the limit of $limit"); 3 }
+            ParseError.BadLine { line } => { std.sys.Stdio.eprintln("line $line is not name=count"); 3 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("input is not UTF-8"); 3 }
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("could not read or write $path"); 1 }
+        }
+    }
+}

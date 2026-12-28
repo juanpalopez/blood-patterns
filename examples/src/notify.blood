@@ -1,0 +1,37 @@
+/// A service this package owns, named for what the code needs rather than for a vendor.
+namespace patterns
+
+@derive(Eq, Show)
+pub enum SendError { Rejected(str), Unavailable }
+
+pub shareable service Outbox {
+    fn send(to: str, body: str) fails { SendError }
+}
+
+/// Live: one file per recipient.
+pub layer Outbox.Folder(move dir: str): Outbox needs { std.sys.Fs } {
+    fn send(to: str, body: str) fails { SendError } {
+        if to.is_empty() || to.contains("/") || to.contains("\\") || to.contains("..") { fail .Rejected(to.clone()) }
+        std.sys.write_text(std.path.join(dir, to), body) catch { std.sys.IoError { .. } => fail .Unavailable }
+    }
+}
+
+/// Wraps another outbox and tries again when it is unavailable, never when it refused.
+pub layer Outbox.Retry(times: u64): Outbox needs { Outbox } {
+    fn send(to: str, body: str) fails { SendError } {
+        for _ in 1..times {
+            let sent = try Outbox.send(to, body)
+            if !(sent is .Err(.Unavailable)) { return sent? }
+        }
+        Outbox.send(to, body)?
+    }
+}
+
+pub fn send_all(items: Vec<Item>) -> u64 needs { Outbox } fails { SendError } {
+    let sent: u64 = 0
+    for item in items {
+        Outbox.send(item.name, "count: ${item.count}")?
+        sent += 1
+    }
+    sent
+}

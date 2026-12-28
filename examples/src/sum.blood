@@ -1,0 +1,24 @@
+/// Bounded parallel work and an allocation-free leaf.
+namespace patterns
+
+pub fn total(counts: [u64]) -> u64 {
+    let sum: u64 = 0
+    for n in counts { sum = std.u64.saturating_add(sum, n) }
+    sum
+}
+
+/// Adds four numbers at a time. The tests hold it to `total`, the simple version.
+pub fn total_by_four(counts: [u64]) -> u64 {
+    let sum: u64 = 0
+    let i: u64 = 0
+    while counts.len() - i >= 4 {
+        sum = std.u64.saturating_add(sum, total(counts[i..i + 4]))
+        i += 4
+    }
+    std.u64.saturating_add(sum, total(counts[i..counts.len()]))
+}
+
+/// Results come back in input order, whichever worker ends first.
+pub fn totals(batches: Vec<Vec<u64>>) -> Vec<u64> needs { std.tasks.Tasks } {
+    std.tasks.par_map(batches) { batch => total(batch) }
+}

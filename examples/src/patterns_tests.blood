@@ -1,0 +1,92 @@
+namespace patterns
+
+test "parse keeps order and skips blank lines" {
+    let items = parse_items("a=1\n\nb=2\n", Limits {})?
+    assert items == [Item { name: "a", count: 1 }, Item { name: "b", count: 2 }]
+    assert count_of(items, "b") == .Some(2)
+    assert count_of(items, "c") == .None
+}
+
+test "parse refuses input over its limits and says where a line is bad" {
+    assert (try parse_items("a=1", Limits { bytes: 2 })) is .Err(.TooLarge { limit: 2 })
+    assert (try parse_items("a=1\nb=2", Limits { lines: 1 })) is .Err(.TooLarge { limit: 1 })
+    assert (try parse_items("a=1\nb", Limits {})) is .Err(.BadLine { line: 2 })
+    assert (try parse_items("a=-1", Limits {})) is .Err(.BadLine { line: 1 })
+}
+
+test "whatever is written parses back" (seed: u64, mut t: std.Tape) {
+    let want: Vec<Item> = []
+    let text = ""
+    for i in 0..t.pick(20) {
+        let count = t.pick(1_000_000)
+        want.push(Item { name: "n$i", count })
+        text.push("n$i=$count\n")
+    }
+    assert parse_items(text, Limits {})? == want
+}
+
+test "a job gives up after its last attempt" {
+    let job: Job = .Ready { attempts: 0 }
+    for _ in 0..MAX_ATTEMPTS { job = job.step(.Start)?.step(.Fail)? }
+    assert job is .GaveUp
+    assert (try job.step(.Start)) is .Err(_)
+}
+
+/// Remembers what was sent and is unavailable for the first `failures` calls.
+priv layer Flaky(failures: u64, log: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Outbox {
+    fn send(to: str, body: str) fails { SendError } {
+        let n = log.with_mutex({ mut all => all.push("$to: $body"); all.len() })
+        if to == "blocked" { fail .Rejected(to.clone()) }
+        if n <= failures { fail .Unavailable }
+    }
+}
+
+test "retry repeats an unavailable send but not a refused one" {
+    let log = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move log)
+    provide { Flaky(2, log), Outbox.Retry(3) } {
+        assert send_all([Item { name: "ana", count: 4 }])? == 1
+        assert log.with_mutex({ mut all => all.len() }) == 3
+        assert (try Outbox.send("blocked", "x")) is .Err(.Rejected(_))
+        assert log.with_mutex({ mut all => all.len() }) == 4
+    }
+}
+
+test "the folder outbox writes files and refuses paths" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/out")?
+        provide { Outbox.Folder("/out") } {
+            Outbox.send("ana", "hi")?
+            assert (try Outbox.send("../x", "hi")) is .Err(.Rejected(_))
+        }
+        assert std.sys.Fs.read_text("/out/ana")? == "hi"
+    }
+}
+
+priv layer NoRename: std.sys.Fs needs { std.sys.Fs } {
+    fn rename(_from: str, to: str) fails { std.sys.IoError } { fail std.sys.io(.Denied, to) }
+    ..
+}
+
+test "a failed save keeps the old file and leaves nothing behind" {
+    provide { std.sys.MemFs } {
+        save("/f", "old")?
+        provide { NoRename } { assert (try save("/f", "new")) is .Err(_) }
+        assert std.sys.Fs.read_text("/f")? == "old"
+        assert !std.sys.Fs.exists("/f.tmp")?
+    }
+}
+
+test "parallel totals keep the order of their batches" {
+    provide { std.tasks.PoolTasks } { assert totals([[1, 2], [], [5]]) == [3, 0, 5] }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn total_without_heap() -> u64 { total([1, 2, 3]) }
+
+test "total allocates nothing" { assert total_without_heap() == 6 }
+
+test "adding by four agrees with adding one by one" (seed: u64, mut t: std.Tape) {
+    let counts = [t.pick(1_000_000) for _ in 0..t.pick(40)]
+    assert total_by_four(counts) == total(counts)
+}

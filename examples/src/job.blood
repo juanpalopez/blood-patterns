@@ -1,0 +1,27 @@
+/// A lifecycle as one enum and one pure transition function.
+namespace patterns
+
+pub const MAX_ATTEMPTS: u8 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Job {
+    Ready { attempts: u8 }
+    Running { attempts: u8 }
+    Done
+    GaveUp
+}
+
+@derive(Copy, Eq, Show)
+pub enum Event { Start, Succeed, Fail }
+
+@derive(Copy, Eq, Show)
+pub struct InvalidStep {}
+
+pub fn Job.step(job: Job, event: Event) -> Job fails { InvalidStep } {
+    match job {
+        .Ready { attempts } if event is .Start => .Running { attempts: attempts + 1 }
+        .Running { .. } if event is .Succeed => .Done
+        .Running { attempts } if event is .Fail => if attempts >= MAX_ATTEMPTS { .GaveUp } else { .Ready { attempts } }
+        .Ready { .. } | .Running { .. } | .Done | .GaveUp => fail InvalidStep {}
+    }
+}
